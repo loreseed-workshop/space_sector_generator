@@ -522,3 +522,9 @@ This keeps the system manageable while allowing important locations to stand out
 A system is not only a point on a map. It is a structure of bodies, habitats, stations, settlements, control, and meaning.
 
 The SEP gives you the structure in compact form. This expansion turns that structure into a place.
+
+---
+
+(c) 2026 Roberto Bisceglie
+
+This work is released under CC BY-SA 4.0. You are free to share and adapt this material for any purpose, including commercial use, provided you give appropriate credit and distribute any adaptations under the same license.
