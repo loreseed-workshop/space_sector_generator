@@ -165,17 +165,24 @@ def render_subsector(systems: dict, region: str, sector_name: str, subsector: st
             lines.append(_svg_text(cx, cy + coord_y_offset, coord_label,
                                    font_size=coord_fs, fill='#aaa'))
 
-    # Routes
-    note_routes = _extract_routes(systems, scope_ids)
+    # Routes: combine note-stored Main routes with inferred Secondary/Primary.
+    # Cross-subsector routes are filtered to scope; intra-subsector Main links
+    # are stored in notes and drawn here alongside the inferred network.
+    note_routes = [r for r in _extract_routes(systems, scope_ids)
+                   if r[0] in scope_ids and r[1] in scope_ids]
     inferred_routes = _infer_routes_from_ni(systems, scope_ids)
-    all_routes = note_routes if note_routes else inferred_routes
+    seen_pairs = {tuple(sorted([r[0], r[1]])) for r in note_routes}
+    all_routes = note_routes + [r for r in inferred_routes
+                                if tuple(sorted([r[0], r[1]])) not in seen_pairs]
 
     tier_style = {
-        'Primary':   (4.0, '#000', ''),
-        'Secondary': (1.75, '#222', ''),
-        'Tertiary':  (0.75, '#999', '6,3'),
+        'Main':      (2.5, '#c00', ''),
+        'Primary':   (1.5, '#000', ''),
+        'Secondary': (1.0, '#444', '6,3'),
     }
     for sid1, sid2, tier in all_routes:
+        if sid1 not in scope_ids or sid2 not in scope_ids:
+            continue  # skip cross-subsector routes; they belong to sector-level render
         s1 = systems.get(sid1)
         s2 = systems.get(sid2)
         if not s1 or not s2:
@@ -224,9 +231,9 @@ def render_subsector_to_svg(systems: dict, scope_id: str) -> str:
 # Render a sector (4×4 subsectors)
 # ---------------------------------------------------------------------------
 
-def _sector_abs_pos(sid: str, sub_size: float, sub_w: float, sub_h: float,
-                    sub_margin: float):
-    """Return absolute (x, y) pixel position of a system within the sector SVG."""
+def _sector_abs_pos(sid: str, sub_size: float, sub_w: float, sub_h: float):
+    """Return absolute (x, y) pixel position of a system within the sector SVG.
+    Uses sub_size * 2 as the inner margin, matching render_subsector's margin = size * 2."""
     try:
         parts = parse_canonical_id(sid)
     except (KeyError, ValueError, IndexError):
@@ -237,7 +244,8 @@ def _sector_abs_pos(sid: str, sub_size: float, sub_w: float, sub_h: float,
         return None
     ox = (sub_idx % SECTOR_SUBSECTORS_WIDE) * sub_w
     oy = (sub_idx // SECTOR_SUBSECTORS_WIDE) * sub_h
-    cx, cy = _hex_center(parts['col'], parts['row'], sub_size, sub_margin)
+    inner_margin = sub_size * 2
+    cx, cy = _hex_center(parts['col'], parts['row'], sub_size, inner_margin)
     return ox + cx, oy + cy
 
 
@@ -277,9 +285,9 @@ def render_sector(systems: dict, region: str, sector_name: str,
 
     # Cross-subsector routes drawn on top of all subsector layers
     _xsub_tier = {
-        'Primary':   (3.0, '#000', ''),
-        'Secondary': (1.5, '#222', ''),
-        'Tertiary':  (0.75, '#999', '6,3'),
+        'Main':      (2.0, '#c00', ''),
+        'Primary':   (1.5, '#000', ''),
+        'Secondary': (1.0, '#444', '6,3'),
     }
     seen_xroutes: set = set()
     for sid, s in systems.items():
@@ -311,8 +319,8 @@ def render_sector(systems: dict, region: str, sector_name: str,
             if key in seen_xroutes:
                 continue
             seen_xroutes.add(key)
-            pos1 = _sector_abs_pos(sid, sub_size, sub_w, sub_h, sub_margin)
-            pos2 = _sector_abs_pos(target_id, sub_size, sub_w, sub_h, sub_margin)
+            pos1 = _sector_abs_pos(sid, sub_size, sub_w, sub_h)
+            pos2 = _sector_abs_pos(target_id, sub_size, sub_w, sub_h)
             if not pos1 or not pos2:
                 continue
             sw, stroke, dash = _xsub_tier.get(tier, (0.5, '#aaa', ''))

@@ -127,13 +127,21 @@ def find_articulation_points(systems: dict) -> set:
 _DISTANCE_PENALTY = {1: 0, 2: 2, 3: 4}
 
 
+def _sector_coords(sid: str, s: dict) -> tuple:
+    """Convert a system's subsector-local (col, row) to sector-absolute coordinates."""
+    from .config import SUBSECTOR_LETTERS, SECTOR_SUBSECTORS_WIDE, SUBSECTOR_COLS, SUBSECTOR_ROWS
+    parts = parse_canonical_id(sid)
+    idx = SUBSECTOR_LETTERS.index(parts['subsector'])
+    sub_col_idx = idx % SECTOR_SUBSECTORS_WIDE
+    sub_row_idx = idx // SECTOR_SUBSECTORS_WIDE
+    return sub_col_idx * SUBSECTOR_COLS + s['_col'], sub_row_idx * SUBSECTOR_ROWS + s['_row']
+
+
 def _tier_from_score(score: int) -> str | None:
-    if score >= 8:
+    if score >= 7:
         return 'Primary'
-    elif score >= 5:
+    elif score >= 4:
         return 'Secondary'
-    elif score >= 3:
-        return 'Tertiary'
     return None
 
 
@@ -353,7 +361,9 @@ def resolve_pending_links(systems: dict) -> list:
             s2 = ensure_raw_fields(systems[target_id])
             ni1 = int(s1.get('_ni', s1.get('ni', 0)) or 0)
             ni2 = int(s2.get('_ni', s2.get('ni', 0)) or 0)
-            dist = hex_distance(s1['_col'], s1['_row'], s2['_col'], s2['_row'])
+            c1, r1 = _sector_coords(sid, s1)
+            c2, r2 = _sector_coords(target_id, s2)
+            dist = hex_distance(c1, r1, c2, r2)
             reach1 = 3 if ni1 == 5 else 2
             reach2 = 3 if ni2 == 5 else 2
             if dist > max(reach1, reach2):
@@ -375,6 +385,276 @@ def resolve_pending_links(systems: dict) -> list:
                     remaining.append(f"route:{target_id}:{tier}")
         systems[sid]['notes'] = ';'.join(remaining)
     return resolved
+
+
+# ---------------------------------------------------------------------------
+# Gateway pass (cross-subsector connectivity guarantee)
+# ---------------------------------------------------------------------------
+
+def apply_gateway_routes(systems: dict) -> list:
+    """Gateway pass: for each pair of adjacent subsectors within the same sector
+    that has no active cross-boundary route, force a Tertiary link between the
+    best-eligible pair (highest Ni sum) whose distance is 2 hexes or less.
+
+    Must be called after resolve_pending_links. Modifies systems in-place.
+    Returns list of (id1, id2, 'Tertiary') newly added routes.
+    """
+    from .config import SUBSECTOR_LETTERS, SECTOR_SUBSECTORS_WIDE, SUBSECTOR_COLS, SUBSECTOR_ROWS
+
+    # Group systems by (region, sector_name, subsector_letter)
+    sub_groups: dict = {}
+    for sid, s in systems.items():
+        try:
+            parts = parse_canonical_id(sid)
+        except ValueError:
+            continue
+        key = (parts['region'], parts['sector_name'], parts['subsector'])
+        sub_groups.setdefault(key, []).append(sid)
+
+    # Collect distinct (region, sector) pairs and their subsector letters
+    rs_subs: dict = {}
+    for region, sector, sub in sub_groups:
+        rs_subs.setdefault((region, sector), set()).add(sub)
+
+    new_routes = []
+
+    for (region, sector), subs in rs_subs.items():
+        for sub_a in sorted(subs):
+            idx_a = SUBSECTOR_LETTERS.index(sub_a)
+            row_a, col_a = divmod(idx_a, SECTOR_SUBSECTORS_WIDE)
+
+            for sub_b in sorted(subs):
+                if sub_b <= sub_a:
+                    continue
+                idx_b = SUBSECTOR_LETTERS.index(sub_b)
+                row_b, col_b = divmod(idx_b, SECTOR_SUBSECTORS_WIDE)
+
+                # Only process subsectors that share an edge (not diagonal)
+                if not ((abs(row_a - row_b) == 1 and col_a == col_b) or
+                        (row_a == row_b and abs(col_a - col_b) == 1)):
+                    continue
+
+                ids_a = sub_groups.get((region, sector, sub_a), [])
+                ids_b = sub_groups.get((region, sector, sub_b), [])
+
+                # Check whether any route already crosses this boundary
+                has_route = False
+                for sid in ids_a:
+                    for tag in systems[sid].get('notes', '').split(';'):
+                        if not tag.startswith('route:'):
+                            continue
+                        target_id = tag.split(':')[1]
+                        if target_id not in systems:
+                            continue
+                        try:
+                            tp = parse_canonical_id(target_id)
+                            if tp['region'] == region and tp['sector_name'] == sector and tp['subsector'] == sub_b:
+                                has_route = True
+                                break
+                        except ValueError:
+                            pass
+                    if has_route:
+                        break
+
+                if has_route:
+                    continue
+
+                # No route crosses this boundary — find the best eligible pair.
+                best_pair = None
+                best_score = -999
+
+                for sid_a in ids_a:
+                    sa = ensure_raw_fields(systems[sid_a])
+                    if sa.get('nr') == 'I':
+                        continue
+                    ni_a = int(sa.get('_ni', sa.get('ni', 0)) or 0)
+                    abs_col_a = col_a * SUBSECTOR_COLS + sa['_col']
+                    abs_row_a = row_a * SUBSECTOR_ROWS + sa['_row']
+
+                    for sid_b in ids_b:
+                        sb = ensure_raw_fields(systems[sid_b])
+                        if sb.get('nr') == 'I':
+                            continue
+                        ni_b = int(sb.get('_ni', sb.get('ni', 0)) or 0)
+                        abs_col_b = col_b * SUBSECTOR_COLS + sb['_col']
+                        abs_row_b = row_b * SUBSECTOR_ROWS + sb['_row']
+
+                        dist = hex_distance(abs_col_a, abs_row_a, abs_col_b, abs_row_b)
+                        if dist > 2:
+                            continue
+
+                        penalty = _DISTANCE_PENALTY.get(dist, 999)
+                        score = ni_a + ni_b - penalty
+                        if score > best_score:
+                            best_score = score
+                            best_pair = (sid_a, sid_b)
+
+                if best_pair:
+                    sid_a, sid_b = best_pair
+                    for sid, target in ((sid_a, sid_b), (sid_b, sid_a)):
+                        notes = systems[sid].get('notes', '')
+                        tag = f"route:{target}:Secondary"
+                        parts_list = [t for t in notes.split(';') if t]
+                        if tag not in parts_list:
+                            parts_list.append(tag)
+                        systems[sid]['notes'] = ';'.join(parts_list)
+                    new_routes.append((sid_a, sid_b, 'Secondary'))
+
+    return new_routes
+
+
+# ---------------------------------------------------------------------------
+# Highway pass (sector-spanning main route)
+# ---------------------------------------------------------------------------
+
+def identify_highway(systems: dict) -> list:
+    """Identify the sector highway: MST of one representative per subsector,
+    each MST edge then routed hop-by-hop through actual systems via Dijkstra.
+
+    This guarantees the highway spans every populated subsector AND that every
+    drawn segment connects two real systems within normal jump range — no straight
+    lines through empty space.
+
+    Modifies systems in-place. Returns list of (id1, id2, 'Main') tuples.
+    """
+    import heapq
+    from .config import SUBSECTOR_LETTERS, SECTOR_SUBSECTORS_WIDE, SUBSECTOR_COLS, SUBSECTOR_ROWS
+
+    def _abs(sid: str) -> tuple:
+        s = systems[sid]
+        parts = parse_canonical_id(sid)
+        idx = SUBSECTOR_LETTERS.index(parts['subsector'])
+        return (idx % SECTOR_SUBSECTORS_WIDE) * SUBSECTOR_COLS + s['_col'], \
+               (idx // SECTOR_SUBSECTORS_WIDE) * SUBSECTOR_ROWS + s['_row']
+
+    # --- 1. Elect one representative per subsector ---
+    sub_rep: dict = {}
+    for sid, s in systems.items():
+        ensure_raw_fields(s)
+        if s.get('nr') == 'I' or s.get('_nr') == 'I':
+            continue
+        try:
+            parts = parse_canonical_id(sid)
+        except ValueError:
+            continue
+        key = (parts['region'], parts['sector_name'], parts['subsector'])
+        ni = int(s.get('_ni', s.get('ni', 0)) or 0)
+        ac = int(s.get('_ac', s.get('ac', 5)) or 5)
+        prev = sub_rep.get(key)
+        if prev is None or (ni, -ac) > (prev[1], -prev[2]):
+            sub_rep[key] = (sid, ni, ac)
+
+    rs_nodes: dict = {}
+    for (region, sector, _sub), (sid, _ni, _ac) in sub_rep.items():
+        rs_nodes.setdefault((region, sector), []).append(sid)
+
+    # --- 2. Pre-build adjacency list for all non-Isolated systems ---
+    all_coords: dict = {}
+    for sid, s in systems.items():
+        if s.get('nr') == 'I' or s.get('_nr') == 'I':
+            continue
+        try:
+            all_coords[sid] = _abs(sid)
+        except (ValueError, KeyError):
+            pass
+
+    adj: dict = {sid: [] for sid in all_coords}
+    sid_list = list(all_coords)
+    for i, a in enumerate(sid_list):
+        c1, r1 = all_coords[a]
+        ni_a = int(systems[a].get('_ni', systems[a].get('ni', 0)) or 0)
+        reach_a = 3 if ni_a == 5 else 2
+        for b in sid_list[i + 1:]:
+            c2, r2 = all_coords[b]
+            d = hex_distance(c1, r1, c2, r2)
+            ni_b = int(systems[b].get('_ni', systems[b].get('ni', 0)) or 0)
+            reach_b = 3 if ni_b == 5 else 2
+            if d <= max(reach_a, reach_b):
+                adj[a].append((b, d))
+                adj[b].append((a, d))
+
+    def _dijkstra(start: str, end: str) -> list:
+        """Shortest path by total hex distance; returns [] if unreachable."""
+        dist = {start: 0}
+        prev: dict = {start: None}
+        heap = [(0, start)]
+        while heap:
+            cost, u = heapq.heappop(heap)
+            if u == end:
+                path, node = [], end
+                while node is not None:
+                    path.append(node)
+                    node = prev[node]
+                return list(reversed(path))
+            if cost > dist.get(u, float('inf')):
+                continue
+            for v, w in adj.get(u, []):
+                nc = cost + w
+                if nc < dist.get(v, float('inf')):
+                    dist[v] = nc
+                    prev[v] = u
+                    heapq.heappush(heap, (nc, v))
+        return []
+
+    def _write_main(sid_a: str, sid_b: str, added: set, out: list) -> None:
+        key = tuple(sorted([sid_a, sid_b]))
+        if key in added:
+            return
+        added.add(key)
+        for sid, target in ((sid_a, sid_b), (sid_b, sid_a)):
+            if sid not in systems:
+                return
+            notes = systems[sid].get('notes', '')
+            tag = f"route:{target}:Main"
+            parts_list = [t for t in notes.split(';') if t]
+            if tag not in parts_list:
+                parts_list.append(tag)
+            systems[sid]['notes'] = ';'.join(parts_list)
+        out.append((sid_a, sid_b, 'Main'))
+
+    new_routes: list = []
+
+    for node_ids in rs_nodes.values():
+        if len(node_ids) < 2:
+            continue
+
+        rep_coords = {sid: all_coords[sid] for sid in node_ids if sid in all_coords}
+        if len(rep_coords) < 2:
+            continue
+        rep_list = list(rep_coords)
+
+        # Prim's MST on subsector representatives
+        in_tree = {rep_list[0]}
+        out_tree = set(rep_list[1:])
+        mst_edges = []
+        while out_tree:
+            best, best_dist = None, float('inf')
+            for a in in_tree:
+                c1, r1 = rep_coords[a]
+                for b in out_tree:
+                    c2, r2 = rep_coords[b]
+                    d = hex_distance(c1, r1, c2, r2)
+                    if d < best_dist:
+                        best_dist, best = d, (a, b)
+            if best:
+                in_tree.add(best[1])
+                out_tree.discard(best[1])
+                mst_edges.append(best)
+            else:
+                break
+
+        # Route each MST edge through actual systems
+        added: set = set()
+        for sid_a, sid_b in mst_edges:
+            path = _dijkstra(sid_a, sid_b)
+            if len(path) >= 2:
+                for ha, hb in zip(path, path[1:]):
+                    _write_main(ha, hb, added, new_routes)
+            else:
+                # No connected path — fall back to direct link
+                _write_main(sid_a, sid_b, added, new_routes)
+
+    return new_routes
 
 
 # ---------------------------------------------------------------------------

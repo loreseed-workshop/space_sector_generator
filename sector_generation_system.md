@@ -1,6 +1,6 @@
 # Sector Generation System
 
-### An agnostic tool for procedural space opera worldbuilding
+An agnostic tool for procedural space opera worldbuilding - v 1.0
 
 *Licensed under Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)*
 
@@ -462,7 +462,9 @@ Check one final condition across the whole subsector after assigning all other N
 
 ## Route determination
 
-This procedure runs once per subsector, after the network pass is complete. You need the subsector map with all systems marked and each system's Ni and Nr noted.
+Routes are charted lanes — formal designations that a ship captain would seek out on a navigation chart. Proximity alone is not a route. Two adjacent systems that happen to be close are not on a route; they can reach each other anyway. A route means there is enough traffic, infrastructure, and navigational data to justify a designation.
+
+This procedure runs once per subsector, after the network pass is complete.
 
 ### Step 1 - Establish reach
 
@@ -486,27 +488,58 @@ link score = Ni(A) + Ni(B) - distance penalty
 | 2 hexes | 2 |
 | 3 hexes (extended reach only) | 4 |
 
-A link is active if the link score is 3 or higher. Strike inactive pairs from your list.
+A link is active if the link score is 4 or higher. Strike inactive pairs from your list.
 
 ### Step 4 - Route classification
 
 | Link score | Tier |
 |---|---|
-| 3-4 | Tertiary |
-| 5-7 | Secondary |
-| 8 or more | Primary |
+| 4-6 | Secondary |
+| 7 or more | Primary |
+
+Secondary routes are chartered regional lanes — regularly traveled, appearing on commercial navigation charts. Primary routes are major arteries — high-traffic corridors with dedicated infrastructure and navigational support.
 
 ### Step 5 - Special conditions
 
 Apply these two passes after classifying all active links.
 
-**Nr = K (chokepoint):** Any active link where one endpoint is K is upgraded one tier. Tertiary becomes Secondary. Secondary becomes Primary. Primary stays Primary.
+**Nr = K (chokepoint):** Any active link where one endpoint is K is upgraded one tier. Secondary becomes Primary. Primary stays Primary.
 
-**Nr = S (sanctuary):** Any active link where one endpoint is S is downgraded one tier, unless the link score is 8 or higher. Secondary becomes Tertiary. Tertiary is deactivated. Sanctuaries resist becoming transit points.
+**Nr = S (sanctuary):** Any active link where one endpoint is S is downgraded one tier, unless the link score is 7 or higher. Primary becomes Secondary. Secondary is deactivated. Sanctuaries resist becoming transit points.
 
 ### Step 6 - Cross-subsector links
 
 For each system within reach of the subsector edge, note which edge hexes it reaches into the adjacent subsector. Record these as pending links. They are resolved when the adjacent subsector is generated, using the same procedure. The link score determines the outcome; neither contributor decides unilaterally.
+
+**Gateway pass:** After both adjacent subsectors have been generated and all pending links resolved, check whether any active route crosses their shared boundary. If none does, find the pair of systems — one from each subsector — within 2 hexes of each other across the boundary with the highest combined Ni. Add a Secondary route between them unconditionally. This pass fires once per adjacent subsector pair, not once per system. Systems with Nr = I are excluded.
+
+## Highway pass
+
+This procedure runs once per sector, after all subsector routes and cross-subsector links are fully resolved. It identifies the sector's primary trade spine — the Main Route — a guaranteed connected corridor linking the most significant systems.
+
+### Step 1 - Identify highway nodes
+
+For each subsector, select one representative: the system with the highest Ni that is not Nr = I. If two systems tie on Ni, prefer the one with lower Ac (more accessible). Every populated subsector contributes exactly one node. This guarantees the highway spans the whole sector regardless of how Ni distributes.
+
+### Step 2 - Build the spanning tree
+
+Connect all highway nodes using a minimum spanning tree: repeatedly add the unconnected node closest (in hex distance) to any already-connected node, until all nodes are linked. Measure distance in sector-absolute hexes, ignoring subsector boundaries.
+
+### Step 3 - Mark the Main Route
+
+Every link in the spanning tree is a Main Route segment. Mark these on the map with the most prominent line style. Main Route links are not constrained by normal reach — they can span any distance, representing dedicated infrastructure that enables longer transits.
+
+### Step 4 - Map output
+
+Draw routes on the map using three distinct line styles:
+
+| Tier | Style | Meaning |
+|---|---|---|
+| Main | Thickest solid | The sector highway — the spine of interstellar commerce |
+| Primary | Medium solid | Major regional arteries |
+| Secondary | Thin solid | Chartered regional lanes |
+
+Local connections between adjacent systems exist but are not charted — any ship can navigate them without a formal designation.
 
 ## Output format
 
@@ -524,4 +557,4 @@ Draw routes on the map using three distinct line styles - one per tier. The netw
 
 (c) 2026 Roberto Bisceglie
 
-*This work is released under CC BY-SA 4.0. You are free to share and adapt this material for any purpose, including commercial use, provided you give appropriate credit and distribute any adaptations under the same license.*
+This work is released under CC BY-SA 4.0. You are free to share and adapt this material for any purpose, including commercial use, provided you give appropriate credit and distribute any adaptations under the same license.

@@ -7,7 +7,7 @@ from .config import (DEFAULT_DENSITY, DEFAULT_PHONEMES, DEFAULT_REGION,
                      SUBSECTOR_LETTERS)
 from .coordinates import derive_code, hexes_for_subsector
 from .generator import generate_system
-from .network import run_network_pass, resolve_pending_links
+from .network import run_network_pass, resolve_pending_links, apply_gateway_routes, identify_highway
 from .renderer import render_subsector_to_svg, render_sector, render_region
 from .viewer import translate_system_html
 from .names import load_register
@@ -915,6 +915,7 @@ class SGSHandler(http.server.BaseHTTPRequestHandler):
             }
             run_network_pass(sub_systems)
             resolve_pending_links(current_systems)
+            apply_gateway_routes(current_systems)
             save_workspace()
 
             svg = render_subsector_to_svg(current_systems, f"{region_code}-{sector_id}-{subsector_letter}")
@@ -928,6 +929,8 @@ class SGSHandler(http.server.BaseHTTPRequestHandler):
             new_systems = _gen_sector(region_code, sector_code, sector_id, density, register, expanded=expanded)
             current_systems.update(new_systems)
             resolve_pending_links(current_systems)
+            apply_gateway_routes(current_systems)
+            identify_highway(current_systems)
             save_workspace()
 
             svg = render_sector(current_systems, region_code, sector_code)
@@ -942,6 +945,8 @@ class SGSHandler(http.server.BaseHTTPRequestHandler):
             new_systems, sectors_list = _gen_region(region_code, n_sectors, density, register, expanded=expanded)
             current_systems.update(new_systems)
             resolve_pending_links(current_systems)
+            apply_gateway_routes(current_systems)
+            identify_highway(current_systems)
             save_workspace()
 
             svg = render_region(current_systems, sectors_list)
