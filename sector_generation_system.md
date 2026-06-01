@@ -1,4 +1,4 @@
-# Sector Generation System
+# Interstellar Sector Generator
 
 An agnostic tool for procedural space opera worldbuilding - v 1.0
 
@@ -525,9 +525,9 @@ For each subsector, select one representative: the system with the highest Ni th
 
 Connect all highway nodes using a minimum spanning tree: repeatedly add the unconnected node closest (in hex distance) to any already-connected node, until all nodes are linked. Measure distance in sector-absolute hexes, ignoring subsector boundaries.
 
-### Step 3 - Mark the Main Route
+### Step 3 - Route each spanning tree edge through actual systems
 
-Every link in the spanning tree is a Main Route segment. Mark these on the map with the most prominent line style. Main Route links are not constrained by normal reach — they can span any distance, representing dedicated infrastructure that enables longer transits.
+For each edge in the spanning tree, find the shortest system-to-system path (by total hex distance) between the two highway nodes, using only hops of 2 hexes or less. Mark every hop on that path as a Main Route segment. If no connected path exists between two nodes, connect them directly as a fallback — this is rare in standard-density sectors.
 
 ### Step 4 - Map output
 
@@ -535,11 +535,19 @@ Draw routes on the map using three distinct line styles:
 
 | Tier | Style | Meaning |
 |---|---|---|
-| Main | Thickest solid | The sector highway — the spine of interstellar commerce |
+| Main | Thick solid | The sector highway — the spine of interstellar commerce |
 | Primary | Medium solid | Major regional arteries |
-| Secondary | Thin solid | Chartered regional lanes |
+| Secondary | Thin dashed | Chartered regional lanes |
 
 Local connections between adjacent systems exist but are not charted — any ship can navigate them without a formal designation.
+
+## Orphan bridging pass
+
+This procedure runs once per sector, after the highway pass. It ensures no charted route segment is left stranded — isolated from the main network when a simple one-hop connection would close the gap.
+
+Build the full route graph: all Secondary, Primary, and Main links across the sector. Find all connected components. The largest component is the main network. For each smaller isolated component, check whether any of its systems are within 2 hexes of any system in the main network. If so, add a Secondary route between the closest such pair, merging the isolated component into the main network. Repeat until no more isolated components are within reach.
+
+Components that remain isolated after this pass are genuinely remote — no single hop connects them to the wider network. Leave them disconnected.
 
 ## Output format
 
@@ -550,8 +558,6 @@ ORT-CAS-C0304   32M2A3X-4K
 ```
 
 One line per system. Names, annotations, and extended detail are written separately, keyed to the identifier. The profile string and identifier together are the canonical record; everything else is commentary.
-
-Draw routes on the map using three distinct line styles - one per tier. The network emerges from the data. No further decisions are required unless you choose to place an override by hand, which is always permitted.
 
 ---
 

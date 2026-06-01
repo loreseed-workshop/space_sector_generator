@@ -12,7 +12,7 @@ from .generator import generate_system
 from .io import (confirm_overwrite, load_tsv, merge, save_tsv, write_tsv_stdout,
                    export_markdown, export_json)
 from .names import load_register
-from .network import run_network_pass, resolve_pending_links, apply_gateway_routes, identify_highway
+from .network import run_network_pass, resolve_pending_links, apply_gateway_routes, identify_highway, bridge_orphan_routes
 from .viewer import translate_profile_dict, translate_system
 from .gui import run_server
 
@@ -54,6 +54,7 @@ def _generate_sector(region: str, sector_name: str, sector_number: str,
     resolve_pending_links(all_systems)
     apply_gateway_routes(all_systems)
     identify_highway(all_systems)
+    bridge_orphan_routes(all_systems)
     return all_systems
 
 
@@ -213,6 +214,7 @@ def cmd_generate(args) -> None:
         resolve_pending_links(all_systems)
         apply_gateway_routes(all_systems)
         identify_highway(all_systems)
+        bridge_orphan_routes(all_systems)
         _output(all_systems, args)
         return
 
@@ -304,6 +306,7 @@ def cmd_build(args) -> None:
     resolve_pending_links(merged)
     apply_gateway_routes(merged)
     identify_highway(merged)
+    bridge_orphan_routes(merged)
 
     output_path = Path(args.output) if args.output else input_path
     if output_path == input_path and output_path.exists():

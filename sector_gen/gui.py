@@ -7,7 +7,7 @@ from .config import (DEFAULT_DENSITY, DEFAULT_PHONEMES, DEFAULT_REGION,
                      SUBSECTOR_LETTERS)
 from .coordinates import derive_code, hexes_for_subsector
 from .generator import generate_system
-from .network import run_network_pass, resolve_pending_links, apply_gateway_routes, identify_highway
+from .network import run_network_pass, resolve_pending_links, apply_gateway_routes, identify_highway, bridge_orphan_routes
 from .renderer import render_subsector_to_svg, render_sector, render_region
 from .viewer import translate_system_html
 from .names import load_register
@@ -20,7 +20,7 @@ HTML_TEMPLATE = """
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Space Sector Generator</title>
+    <title>Interstellar Sector Generator</title>
     <style>
         :root {
             --bg: #0f172a;
@@ -228,7 +228,7 @@ HTML_TEMPLATE = """
 <body>
     <header>
         <div style="display:flex; align-items:center;">
-            <h1 style="margin:0; font-size: 1.5rem;">Space Sector Generator</h1>
+            <h1 style="margin:0; font-size: 1.5rem;">Interstellar Sector Generator</h1>
             <nav class="nav-links">
                 <a href="/" class="active">Generator</a>
                 <a href="/system" target="_blank">System Rules ↗</a>
@@ -779,7 +779,7 @@ class SGSHandler(http.server.BaseHTTPRequestHandler):
             <html lang="en">
             <head>
                 <meta charset="UTF-8">
-                <title>{title} - Space Sector Generator</title>
+                <title>{title} - Interstellar Sector Generator</title>
                 <style>
                     body {{ font-family: 'Segoe UI', system-ui, sans-serif; line-height: 1.6; max-width: 1000px; margin: 0 auto; padding: 3rem; background: #0f172a; color: #f1f5f9; }}
                     h1, h2, h3 {{ color: #38bdf8; margin-top: 2.5rem; border-bottom: 1px solid #334155; padding-bottom: 0.5rem; }}
@@ -821,7 +821,7 @@ class SGSHandler(http.server.BaseHTTPRequestHandler):
             <html lang="en">
             <head>
                 <meta charset="UTF-8">
-                <title>MIT License - Space Sector Generator</title>
+                <title>MIT License - Interstellar Sector Generator</title>
                 <style>
                     body {{ font-family: 'Segoe UI', system-ui, sans-serif; line-height: 1.6; max-width: 800px; margin: 0 auto; padding: 3rem; background: #0f172a; color: #f1f5f9; }}
                     pre {{ background: #000; padding: 2rem; border-radius: 8px; border: 1px solid #334155; white-space: pre-wrap; font-family: 'Consolas', monospace; color: #e2e8f0; }}
@@ -931,6 +931,7 @@ class SGSHandler(http.server.BaseHTTPRequestHandler):
             resolve_pending_links(current_systems)
             apply_gateway_routes(current_systems)
             identify_highway(current_systems)
+            bridge_orphan_routes(current_systems)
             save_workspace()
 
             svg = render_sector(current_systems, region_code, sector_code)
@@ -947,6 +948,7 @@ class SGSHandler(http.server.BaseHTTPRequestHandler):
             resolve_pending_links(current_systems)
             apply_gateway_routes(current_systems)
             identify_highway(current_systems)
+            bridge_orphan_routes(current_systems)
             save_workspace()
 
             svg = render_region(current_systems, sectors_list)

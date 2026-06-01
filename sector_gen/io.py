@@ -401,7 +401,7 @@ def export_json(path: Path, systems: dict) -> None:
     """Export all systems to a JSON file."""
     data = {
         "metadata": {
-            "system": "Sector Generation System",
+            "system": "Interstellar Sector Generator",
             "count": len(systems)
         },
         "systems": [systems[sid] for sid in sorted(systems.keys())]

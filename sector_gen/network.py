@@ -658,6 +658,132 @@ def identify_highway(systems: dict) -> list:
 
 
 # ---------------------------------------------------------------------------
+# Orphan bridging pass
+# ---------------------------------------------------------------------------
+
+def bridge_orphan_routes(systems: dict) -> list:
+    """Connect isolated route components to the main network.
+
+    Builds the full virtual route graph (stored notes + inferred per-subsector
+    Secondary/Primary), finds connected components, and bridges any isolated
+    component whose systems are within normal reach (2 hexes sector-absolute)
+    of the main component by adding a Secondary route.
+
+    Modifies systems in-place. Returns list of (id1, id2, 'Secondary') tuples.
+    """
+    from .config import SUBSECTOR_LETTERS, SECTOR_SUBSECTORS_WIDE, SUBSECTOR_COLS, SUBSECTOR_ROWS
+
+    def _abs(sid: str) -> tuple:
+        s = systems[sid]
+        parts = parse_canonical_id(sid)
+        idx = SUBSECTOR_LETTERS.index(parts['subsector'])
+        return (idx % SECTOR_SUBSECTORS_WIDE) * SUBSECTOR_COLS + s['_col'], \
+               (idx // SECTOR_SUBSECTORS_WIDE) * SUBSECTOR_ROWS + s['_row']
+
+    # Build virtual route graph: stored notes + inferred per subsector
+    graph: dict = {}
+
+    def _add_edge(a: str, b: str) -> None:
+        graph.setdefault(a, set()).add(b)
+        graph.setdefault(b, set()).add(a)
+
+    for sid, s in systems.items():
+        for tag in s.get('notes', '').split(';'):
+            if not tag.startswith('route:'):
+                continue
+            parts = tag.split(':')
+            if len(parts) < 3:
+                continue
+            target = parts[1]
+            if target in systems:
+                _add_edge(sid, target)
+
+    sub_groups: dict = {}
+    for sid, s in systems.items():
+        try:
+            p = parse_canonical_id(sid)
+        except ValueError:
+            continue
+        sub_groups.setdefault((p['region'], p['sector_name'], p['subsector']), {})[sid] = s
+
+    for sub_dict in sub_groups.values():
+        for s in sub_dict.values():
+            ensure_raw_fields(s)
+        for sid_a, sid_b, _tier in calc_routes(sub_dict):
+            _add_edge(sid_a, sid_b)
+
+    if not graph:
+        return []
+
+    # Find connected components via BFS
+    visited: set = set()
+    components: list = []
+    for start in graph:
+        if start in visited:
+            continue
+        comp: set = set()
+        queue = [start]
+        while queue:
+            node = queue.pop()
+            if node in visited:
+                continue
+            visited.add(node)
+            comp.add(node)
+            queue.extend(graph.get(node, set()) - visited)
+        components.append(comp)
+
+    if len(components) <= 1:
+        return []
+
+    new_routes: list = []
+    main_comp = max(components, key=len)
+    orphans = [c for c in components if c is not main_comp]
+
+    # Precompute coords for all graph nodes
+    coords: dict = {}
+    for sid in graph:
+        try:
+            coords[sid] = _abs(sid)
+        except (ValueError, KeyError):
+            pass
+
+    changed = True
+    while changed and orphans:
+        changed = False
+        for orphan in orphans[:]:
+            best_pair = None
+            best_dist = float('inf')
+            for o_sid in orphan:
+                if o_sid not in coords:
+                    continue
+                c1, r1 = coords[o_sid]
+                for m_sid in main_comp:
+                    if m_sid not in coords:
+                        continue
+                    c2, r2 = coords[m_sid]
+                    d = hex_distance(c1, r1, c2, r2)
+                    if d <= 2 and d < best_dist:
+                        best_dist = d
+                        best_pair = (o_sid, m_sid)
+
+            if best_pair:
+                o_sid, m_sid = best_pair
+                for sid, target in ((o_sid, m_sid), (m_sid, o_sid)):
+                    tag = f"route:{target}:Secondary"
+                    notes = systems[sid].get('notes', '')
+                    parts_list = [t for t in notes.split(';') if t]
+                    if tag not in parts_list:
+                        parts_list.append(tag)
+                    systems[sid]['notes'] = ';'.join(parts_list)
+                new_routes.append((o_sid, m_sid, 'Secondary'))
+                main_comp |= orphan
+                orphans.remove(orphan)
+                changed = True
+
+    return new_routes
+
+
+# ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
 
