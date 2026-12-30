@@ -160,4 +160,4 @@ When **Overwrite if exists** is unchecked (the default), generating a new subsec
 ---
 
 *Created by [zeruhur](https://github.com/zeruhur). Licensed under the MIT License.*
-*Source: [github.com/zeruhur/space_sector_generator](https://github.com/zeruhur/space_sector_generator)*
+*Source: [github.com/loreseed-workshop/space_sector_generator](https://github.com/loreseed-workshop/space_sector_generator)*
