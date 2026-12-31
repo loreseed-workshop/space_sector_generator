@@ -336,7 +336,7 @@ HTML_TEMPLATE = """
         <p>
             Created by <a href="https://github.com/zeruhur" target="_blank">zeruhur</a> | 
             Licensed under <a href="/license" target="_blank">MIT</a> | 
-            Source: <a href="https://github.com/zeruhur/space_sector_generator" target="_blank">GitHub</a>
+            Source: <a href="https://github.com/loreseed-workshop/space_sector_generator" target="_blank">GitHub</a>
         </p>
     </footer>
 

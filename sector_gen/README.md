@@ -128,4 +128,4 @@ Created by **[zeruhur](https://github.com/zeruhur)**.
 
 Licensed under the **MIT License**. See the `LICENSE` file for details.
 
-Source Code: [https://github.com/zeruhur/space_sector_generator](https://github.com/zeruhur/space_sector_generator)
+Source Code: [https://github.com/loreseed-workshop/space_sector_generator](https://github.com/loreseed-workshop/space_sector_generator)
